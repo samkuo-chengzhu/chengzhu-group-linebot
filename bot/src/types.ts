@@ -45,11 +45,22 @@ export interface LineMessageEvent extends LineEventBase {
 }
 
 export type LineMessage =
-  | { type: 'text'; id: string; text: string }
+  | { type: 'text'; id: string; text: string; mention?: LineMention }
   | { type: 'image'; id: string }
   | { type: 'sticker'; id: string }
   | { type: 'audio'; id: string }
   | { type: 'file'; id: string };
+
+// LINE 群組 @mention 結構
+// userId 在 type='all'（@所有人）時不存在
+export interface LineMention {
+  mentionees: Array<{
+    index: number;
+    length: number;
+    userId?: string;
+    type?: 'user' | 'all';
+  }>;
+}
 
 export interface LineFollowEvent extends LineEventBase {
   type: 'follow';

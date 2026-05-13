@@ -1,9 +1,13 @@
 // Admin 指令 dispatcher + 各指令實作
 // 觸發來源（由 dispatch.ts 統一路由進來）：
-//   - 內部管理群（任何成員）
+//   - 內部管理群（admin 才能下指令；非 admin 會被 reject）
 //   - admin 私訊
 //   - 客戶大群（限 #綁定客戶群）
-//   - 未綁定群組（限 #註冊管理群 / #綁定客戶群 bootstrap）
+//   - 未綁定群組（限 #註冊管理群 bootstrap）
+//
+// 權限階層 (v1.1):
+//   owner — 最高管理員，可 #授權 / #撤銷 其他人
+//   admin — 一般管理員，可下日常指令
 
 import { LineClient, text } from '../line/client';
 import type { Env, LineMessageEvent, LineSource } from '../types';
@@ -19,6 +23,14 @@ import {
   replaceOrderItems,
 } from '../db/orders';
 import { enqueue } from '../db/broadcast';
+import {
+  checkAdmin,
+  insertAdmin,
+  revokeAdmin as dbRevokeAdmin,
+  listAdmins,
+  hasOwner,
+  type AdminCheckResult,
+} from '../db/admins';
 import { parseOpenCampaign } from './parsers';
 import { parseOrderItems, type ProductCatalog } from '../line/parser';
 import { newOrderId, shortDisplayId } from '../utils/id';
@@ -64,6 +76,12 @@ export async function dispatchAdminCommand(
       return queryCustomer(ctx, env, line);
     case '出貨單':
       return exportCampaign(ctx, env, line);
+    case '授權':
+      return grantAdminCmd(ctx, env, line);
+    case '撤銷':
+      return revokeAdminCmd(ctx, env, line);
+    case '列管理員':
+      return listAdminsCmd(ctx, env, line);
     default:
       return; // 未知指令：靜默
   }
@@ -71,6 +89,8 @@ export async function dispatchAdminCommand(
 
 // ─────────────────────────────────────────────────────────
 // #註冊管理群 <商家名>
+// Bootstrap：第一個下指令的人 = owner
+// 第二次在不同群 register 同 merchant → 變 admin（已有 owner）
 
 async function registerInternalGroup(
   ctx: AdminCommandContext,
@@ -98,6 +118,10 @@ async function registerInternalGroup(
     return;
   }
 
+  // 若 merchant 已存在且已有 owner，新加的人變一般 admin（避免兩個 owner）
+  const ownerAlreadyExists = await hasOwner(env, merchantId);
+  const role = ownerAlreadyExists ? 'admin' : 'owner';
+
   const now = Date.now();
   const stmts = [
     env.DB.prepare(
@@ -115,23 +139,30 @@ async function registerInternalGroup(
     stmts.push(
       env.DB.prepare(
         `INSERT OR IGNORE INTO merchant_admins
-           (merchant_id, line_user_id, display_name, added_at)
-         VALUES (?, ?, ?, ?)`
-      ).bind(merchantId, userId, profile?.displayName ?? null, now)
+           (merchant_id, line_user_id, display_name, role, added_at)
+         VALUES (?, ?, ?, ?, ?)`
+      ).bind(merchantId, userId, profile?.displayName ?? null, role, now)
     );
   }
 
   await env.DB.batch(stmts);
 
+  const roleLabel = role === 'owner' ? '👑 最高管理員' : '管理員';
+  const grantHint = role === 'owner'
+    ? `授權新管理員：在群裡 @ 對方 + 打「#授權 @對方」\n`
+    : '';
+
   await reply(
     line,
     ctx,
-    `✅ 已註冊「${merchantName}」管理群\n\n` +
+    `✅ 已註冊「${merchantName}」管理群\n` +
+      `您的身份：${roleLabel}\n\n` +
       `下一步：\n` +
       `1. 把 bot 加進客戶下單群\n` +
       `2. 在這裡打「#開團」開第一場團（複製下方模板修改）\n` +
-      `3. 開團後，到客戶大群打「#綁定客戶群 <團名>」\n\n` +
-      `📋 #開團 模板：\n` +
+      `3. 開團後，到客戶大群打「#綁定客戶群 <團名>」\n` +
+      grantHint +
+      `\n📋 #開團 模板：\n` +
       `#開團\n` +
       `團名: 茂谷柑\n` +
       `截止: 今天 23:00\n` +
@@ -154,6 +185,7 @@ async function openCampaign(
     await reply(line, ctx, '此群組尚未註冊為管理群，請先打「#註冊管理群 <商家名>」');
     return;
   }
+  if (!(await requireAdmin(ctx, env, line))) return;
 
   const body = (ctx.event.message as { text: string }).text;
   const parsed = parseOpenCampaign(body);
@@ -243,6 +275,8 @@ async function bindCustomerGroup(
     await reply(line, ctx, '無法判定身份');
     return;
   }
+
+  // 從 caller 反查所屬 merchant — 任何 role 的 admin 都能 bind
   const adminRow = await env.DB.prepare(
     'SELECT merchant_id FROM merchant_admins WHERE line_user_id = ? LIMIT 1'
   ).bind(userId).first<{ merchant_id: string }>();
@@ -277,6 +311,7 @@ async function listCampaigns(
     await reply(line, ctx, '此群組尚未註冊為管理群');
     return;
   }
+  if (!(await requireAdmin(ctx, env, line))) return;
 
   const res = await env.DB.prepare(
     `SELECT short_name, status, deadline_at, customer_group_id
@@ -315,6 +350,8 @@ async function changeDeadline(
     await reply(line, ctx, '此群組尚未註冊為管理群');
     return;
   }
+  if (!(await requireAdmin(ctx, env, line))) return;
+
   const body = (ctx.event.message as { text: string }).text.trim();
   const firstLine = body.split('\n', 1)[0]!;
   const parts = firstLine.split(/\s+/);
@@ -333,7 +370,7 @@ async function changeDeadline(
 
   const newDeadline = parseDeadline(timeStr);
   if (newDeadline === null) {
-    await reply(line, ctx, `時間格式不認得：「${timeStr}」`);
+    await reply(line, ctx, `時間格式不認得:「${timeStr}」`);
     return;
   }
 
@@ -348,7 +385,7 @@ async function changeDeadline(
 }
 
 // ─────────────────────────────────────────────────────────
-// #截止 <團名>（手動立刻截止）
+// #截止 <團名>
 
 async function closeCampaignCmd(
   ctx: AdminCommandContext,
@@ -359,6 +396,8 @@ async function closeCampaignCmd(
     await reply(line, ctx, '此群組尚未註冊為管理群');
     return;
   }
+  if (!(await requireAdmin(ctx, env, line))) return;
+
   const body = (ctx.event.message as { text: string }).text.trim();
   const firstLine = body.split('\n', 1)[0]!;
   const parts = firstLine.split(/\s+/);
@@ -393,8 +432,7 @@ async function closeCampaignCmd(
 }
 
 // ─────────────────────────────────────────────────────────
-// #改單 <訂單號> <新項目>
-// 例：#改單 a7k2 A+3       #改單 a7k2 A+2 B+1
+// #改單 <訂單號短碼> <新項目>
 
 async function editOrder(
   ctx: AdminCommandContext,
@@ -405,6 +443,8 @@ async function editOrder(
     await reply(line, ctx, '此群組尚未註冊為管理群');
     return;
   }
+  if (!(await requireAdmin(ctx, env, line))) return;
+
   const body = (ctx.event.message as { text: string }).text.trim();
   const firstLine = body.split('\n', 1)[0]!;
   const parts = firstLine.split(/\s+/);
@@ -492,6 +532,8 @@ async function cancelOrderCmd(
     await reply(line, ctx, '此群組尚未註冊為管理群');
     return;
   }
+  if (!(await requireAdmin(ctx, env, line))) return;
+
   const body = (ctx.event.message as { text: string }).text.trim();
   const firstLine = body.split('\n', 1)[0]!;
   const parts = firstLine.split(/\s+/);
@@ -539,6 +581,8 @@ async function queryCustomer(
     await reply(line, ctx, '此群組尚未註冊為管理群');
     return;
   }
+  if (!(await requireAdmin(ctx, env, line))) return;
+
   const body = (ctx.event.message as { text: string }).text.trim();
   const firstLine = body.split('\n', 1)[0]!;
   const parts = firstLine.split(/\s+/);
@@ -599,6 +643,8 @@ async function exportCampaign(
     await reply(line, ctx, '此群組尚未註冊為管理群');
     return;
   }
+  if (!(await requireAdmin(ctx, env, line))) return;
+
   const body = (ctx.event.message as { text: string }).text.trim();
   const firstLine = body.split('\n', 1)[0]!;
   const parts = firstLine.split(/\s+/);
@@ -608,7 +654,6 @@ async function exportCampaign(
   }
   const shortName = parts.slice(1).join(' ');
 
-  // 找該商家任何 status 的同名 campaign（最新一場）
   const campaign = await env.DB.prepare(
     `SELECT id, short_name, status FROM campaigns
      WHERE merchant_id = ? AND short_name = ?
@@ -624,15 +669,112 @@ async function exportCampaign(
   const baseUrl = env.PUBLIC_BASE_URL.replace(/\/$/, '');
   const url = `${baseUrl}/export/${token}.csv`;
 
-  const note =
-    campaign.status === 'open'
-      ? '⚠️ 此團尚未截止，匯出僅含已確認訂單' : '';
-
+  const note = campaign.status === 'open' ? '⚠️ 此團尚未截止，匯出僅含已確認訂單' : '';
   await reply(
     line,
     ctx,
     `📋 「${shortName}」團出貨單（10 分鐘內有效）：\n${url}${note ? '\n\n' + note : ''}`
   );
+}
+
+// ─────────────────────────────────────────────────────────
+// #授權 @某人  （owner only）
+
+async function grantAdminCmd(
+  ctx: AdminCommandContext,
+  env: Env,
+  line: LineClient
+): Promise<void> {
+  if (!ctx.merchantId) {
+    await reply(line, ctx, '此群組尚未註冊為管理群');
+    return;
+  }
+  if (!(await requireOwner(ctx, env, line))) return;
+
+  const mentioned = getMentionedUserIds(ctx.event);
+  if (mentioned.length === 0) {
+    await reply(line, ctx, '用法：#授權 @某人\n請 @ 你要授權的成員（可以同時 @ 多人）');
+    return;
+  }
+
+  const groupId = ctx.source.type === 'group' ? ctx.source.groupId : null;
+  const grantedNames: string[] = [];
+
+  for (const targetUserId of mentioned) {
+    let displayName: string | null = null;
+    if (groupId) {
+      const profile = await line.getGroupMemberProfile(groupId, targetUserId);
+      displayName = profile?.displayName ?? null;
+    }
+    await insertAdmin(env, ctx.merchantId, targetUserId, displayName, 'admin');
+    grantedNames.push(displayName ?? '管理員');
+  }
+
+  await reply(
+    line,
+    ctx,
+    `✅ 已授權 ${mentioned.length} 位新管理員：\n${grantedNames.map(n => `· ${n}`).join('\n')}`
+  );
+}
+
+// ─────────────────────────────────────────────────────────
+// #撤銷 @某人  （owner only）
+
+async function revokeAdminCmd(
+  ctx: AdminCommandContext,
+  env: Env,
+  line: LineClient
+): Promise<void> {
+  if (!ctx.merchantId) {
+    await reply(line, ctx, '此群組尚未註冊為管理群');
+    return;
+  }
+  if (!(await requireOwner(ctx, env, line))) return;
+
+  const mentioned = getMentionedUserIds(ctx.event);
+  if (mentioned.length === 0) {
+    await reply(line, ctx, '用法：#撤銷 @某人');
+    return;
+  }
+
+  let revokedCount = 0;
+  for (const targetUserId of mentioned) {
+    const ok = await dbRevokeAdmin(env, ctx.merchantId, targetUserId);
+    if (ok) revokedCount++;
+  }
+
+  if (revokedCount === 0) {
+    await reply(line, ctx, '沒有撤銷任何人（最高管理員無法被撤銷）');
+  } else {
+    await reply(line, ctx, `✅ 已撤銷 ${revokedCount} 位管理員`);
+  }
+}
+
+// ─────────────────────────────────────────────────────────
+// #列管理員
+
+async function listAdminsCmd(
+  ctx: AdminCommandContext,
+  env: Env,
+  line: LineClient
+): Promise<void> {
+  if (!ctx.merchantId) {
+    await reply(line, ctx, '此群組尚未註冊為管理群');
+    return;
+  }
+  if (!(await requireAdmin(ctx, env, line))) return;
+
+  const admins = await listAdmins(env, ctx.merchantId);
+  if (admins.length === 0) {
+    await reply(line, ctx, '沒有管理員紀錄');
+    return;
+  }
+
+  const lines = admins.map(a => {
+    const roleLabel = a.role === 'owner' ? '👑' : '·';
+    return `${roleLabel} ${a.display_name ?? '(無名)'}`;
+  });
+  await reply(line, ctx, `管理員清單（共 ${admins.length} 位）：\n${lines.join('\n')}`);
 }
 
 // ─────────────────────────────────────────────────────────
@@ -653,22 +795,46 @@ async function reply(line: LineClient, ctx: AdminCommandContext, message: string
   await line.reply(ctx.event.replyToken, [text(message)]);
 }
 
-export async function ensureAdminFromGroup(
-  env: Env,
-  line: LineClient,
-  merchantId: string,
-  groupId: string,
-  userId: string
-): Promise<void> {
-  const existing = await env.DB.prepare(
-    'SELECT 1 FROM merchant_admins WHERE merchant_id = ? AND line_user_id = ?'
-  ).bind(merchantId, userId).first();
-  if (existing) return;
+function callerUserId(ctx: AdminCommandContext): string | undefined {
+  // source.userId 在 group/room 是 optional，user 一定有
+  return ctx.source.type === 'user' ? ctx.source.userId : ctx.source.userId;
+}
 
-  const profile = await line.getGroupMemberProfile(groupId, userId);
-  await env.DB.prepare(
-    `INSERT OR IGNORE INTO merchant_admins
-       (merchant_id, line_user_id, display_name, added_at)
-     VALUES (?, ?, ?, ?)`
-  ).bind(merchantId, userId, profile?.displayName ?? null, Date.now()).run();
+// 從訊息事件抓出被 @ 的真實 user ID 清單（排除 @所有人）
+function getMentionedUserIds(event: LineMessageEvent): string[] {
+  if (event.message.type !== 'text') return [];
+  const mention = event.message.mention;
+  if (!mention) return [];
+  return mention.mentionees
+    .filter(m => m.type !== 'all' && typeof m.userId === 'string')
+    .map(m => m.userId!) as string[];
+}
+
+// 共用權限守衛 — 不是 admin 直接 reply 後 return null
+async function requireAdmin(
+  ctx: AdminCommandContext,
+  env: Env,
+  line: LineClient
+): Promise<AdminCheckResult | null> {
+  const userId = callerUserId(ctx);
+  const result = await checkAdmin(env, ctx.merchantId, userId);
+  if (!result.isAdmin) {
+    await reply(line, ctx, '⛔ 您不是這個商家的管理員');
+    return null;
+  }
+  return result;
+}
+
+async function requireOwner(
+  ctx: AdminCommandContext,
+  env: Env,
+  line: LineClient
+): Promise<AdminCheckResult | null> {
+  const guard = await requireAdmin(ctx, env, line);
+  if (!guard) return null;
+  if (!guard.isOwner) {
+    await reply(line, ctx, '⛔ 此操作僅限最高管理員 👑');
+    return null;
+  }
+  return guard;
 }

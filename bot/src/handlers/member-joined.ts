@@ -1,8 +1,9 @@
 // memberJoined：新成員加入群組
-// 若此群已註冊為 internal_group → 自動把新成員加入 merchant_admins
-// 若為客戶大群 → 不處理（v1）
+// v1.1 改變：不再自動把新成員升為 admin
+// - 若為內部管理群：發歡迎訊息，提示 owner 用 #授權 加入
+// - 若為其他群（如客戶大群）：靜默
 
-import { LineClient } from '../line/client';
+import { LineClient, text } from '../line/client';
 import type { Env, LineMemberJoinedEvent } from '../types';
 
 export async function handleMemberJoined(
@@ -19,16 +20,19 @@ export async function handleMemberJoined(
 
   if (!internal) return;
 
+  const names: string[] = [];
   for (const member of event.joined.members) {
     const profile = await line.getGroupMemberProfile(groupId, member.userId);
-    await env.DB.prepare(
-      `INSERT OR IGNORE INTO merchant_admins (merchant_id, line_user_id, display_name, added_at)
-       VALUES (?, ?, ?, ?)`
-    ).bind(
-      internal.merchant_id,
-      member.userId,
-      profile?.displayName ?? null,
-      Date.now()
-    ).run();
+    names.push(profile?.displayName ?? '新成員');
   }
+
+  await line.reply(event.replyToken, [
+    text(
+      `👋 歡迎 ${names.join('、')} 加入！\n\n` +
+        `如需 admin 權限，請最高管理員（👑）：\n` +
+        `1. 在群裡 @ 你\n` +
+        `2. 接著打「#授權 @你」\n\n` +
+        `授權前執行 admin 指令會被拒絕。`
+    ),
+  ]);
 }

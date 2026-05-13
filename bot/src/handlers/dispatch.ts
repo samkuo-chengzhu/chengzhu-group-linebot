@@ -19,7 +19,7 @@ import { handleFollow } from './follow';
 import { handlePostback } from './postback';
 import { handleMemberJoined } from './member-joined';
 import { handleBotJoin } from './join';
-import { dispatchAdminCommand, ensureAdminFromGroup } from '../admin/commands';
+import { dispatchAdminCommand } from '../admin/commands';
 
 const CUSTOMER_TRIGGERS = ['#單', '#訂'];
 
@@ -68,21 +68,8 @@ async function routeMessage(
   if (isAdminLike) {
     if (ctx.kind === 'private_customer') return; // 客戶不能下 admin 指令
 
-    // 內部群裡的下指令成員自動升為 admin
-    if (
-      ctx.kind === 'internal_group' &&
-      event.source.type === 'group' &&
-      event.source.userId
-    ) {
-      await ensureAdminFromGroup(
-        env,
-        line,
-        ctx.merchantId,
-        event.source.groupId,
-        event.source.userId
-      );
-    }
-
+    // admin 身份檢查交給 commands.ts 個別 handler（requireAdmin / requireOwner）
+    // bootstrap 指令（#註冊管理群）會在 unknown ctx 自我提升為 owner
     const merchantId = 'merchantId' in ctx ? ctx.merchantId : undefined;
     await dispatchAdminCommand(
       { event, source: event.source, merchantId },
