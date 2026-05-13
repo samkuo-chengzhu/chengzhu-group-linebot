@@ -96,3 +96,35 @@ export async function getOrderItems(env: Env, orderId: string): Promise<OrderIte
   ).bind(orderId).all<OrderItemRow>();
   return res.results ?? [];
 }
+
+// 用後綴（後 4 字元，from shortDisplayId）找訂單
+// 例：suffix='A7K2' → WHERE LOWER(id) LIKE '%-a7k2'
+// 撈最近 2 筆判斷是否歧義
+export async function findOrdersBySuffix(env: Env, suffix: string): Promise<OrderRow[]> {
+  const pattern = `%-${suffix.toLowerCase()}`;
+  const res = await env.DB.prepare(
+    `SELECT * FROM orders WHERE LOWER(id) LIKE ? ORDER BY created_at DESC LIMIT 2`
+  ).bind(pattern).all<OrderRow>();
+  return res.results ?? [];
+}
+
+// 改單：刪掉舊 items + 寫入新 items + 更新 total_amount，atomic
+export async function replaceOrderItems(
+  env: Env,
+  orderId: string,
+  newItems: Array<{ productId: string; quantity: number; subtotal: number }>,
+  newTotalAmount: number
+): Promise<void> {
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM order_items WHERE order_id = ?').bind(orderId),
+    ...newItems.map(item =>
+      env.DB.prepare(
+        `INSERT INTO order_items (order_id, product_id, quantity, subtotal)
+         VALUES (?, ?, ?, ?)`
+      ).bind(orderId, item.productId, item.quantity, item.subtotal)
+    ),
+    env.DB.prepare(
+      `UPDATE orders SET total_amount = ? WHERE id = ?`
+    ).bind(newTotalAmount, orderId),
+  ]);
+}

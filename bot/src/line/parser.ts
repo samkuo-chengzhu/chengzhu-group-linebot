@@ -41,6 +41,14 @@ export function parseOrder(
   if (text === rawText.trim()) {
     return { ok: false, reason: 'no_trigger' };
   }
+  return parseOrderItems(text, catalog);
+}
+
+// 不檢查 trigger 的版本，admin 改單時用
+export function parseOrderItems(
+  text: string,
+  catalog: ProductCatalog[]
+): ParseResult {
   if (catalog.length === 0) {
     return { ok: false, reason: 'no_active_campaign' };
   }
@@ -69,7 +77,6 @@ export function parseOrder(
     });
   }
 
-  // 所有 item 必須在同一場 campaign（v1 假設客戶不會跨團混單）
   const campaignIds = new Set(items.map(i => catalogLookup(i.productId, catalog).campaignId));
   if (campaignIds.size > 1) {
     return { ok: false, reason: 'no_match' };

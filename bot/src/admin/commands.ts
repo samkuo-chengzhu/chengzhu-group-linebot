@@ -1,21 +1,33 @@
 // Admin 指令 dispatcher + 各指令實作
-// 觸發來源：
-//   - 內部管理群 (任何人下指令)
+// 觸發來源（由 dispatch.ts 統一路由進來）：
+//   - 內部管理群（任何成員）
 //   - admin 私訊
-//   - 客戶大群 (僅 #綁定客戶群 例外)
-//   - 未綁定的群組 (僅 #註冊管理群 例外)
+//   - 客戶大群（限 #綁定客戶群）
+//   - 未綁定群組（限 #註冊管理群 / #綁定客戶群 bootstrap）
 
 import { LineClient, text } from '../line/client';
 import type { Env, LineMessageEvent, LineSource } from '../types';
-import { listActiveByGroup, findByShortName } from '../db/campaigns';
+import {
+  findByShortName,
+  closeCampaignAtomic,
+  updateDeadline,
+  getCampaignStats,
+} from '../db/campaigns';
+import {
+  cancelOrder,
+  findOrdersBySuffix,
+  replaceOrderItems,
+} from '../db/orders';
+import { enqueue } from '../db/broadcast';
 import { parseOpenCampaign } from './parsers';
-import { newOrderId } from '../utils/id';
-import { formatTw } from '../utils/time';
+import { parseOrderItems, type ProductCatalog } from '../line/parser';
+import { newOrderId, shortDisplayId } from '../utils/id';
+import { formatTw, parseDeadline } from '../utils/time';
 
 export interface AdminCommandContext {
   event: LineMessageEvent;
   source: LineSource;
-  merchantId?: string;       // bootstrap 時可能還沒
+  merchantId?: string;
 }
 
 export async function dispatchAdminCommand(
@@ -27,7 +39,6 @@ export async function dispatchAdminCommand(
   const body = ctx.event.message.text.trim();
   if (!body.startsWith('#')) return;
 
-  // 取得指令名（第一行第一個 token）
   const firstLine = body.split('\n', 1)[0]!;
   const cmd = firstLine.slice(1).split(/\s+/)[0] ?? '';
 
@@ -40,16 +51,23 @@ export async function dispatchAdminCommand(
       return bindCustomerGroup(ctx, env, line);
     case '列團':
       return listCampaigns(ctx, env, line);
+    case '改截止':
+      return changeDeadline(ctx, env, line);
+    case '截止':
+      return closeCampaignCmd(ctx, env, line);
+    case '改單':
+      return editOrder(ctx, env, line);
+    case '取消':
+      return cancelOrderCmd(ctx, env, line);
+    case '查':
+      return queryCustomer(ctx, env, line);
     default:
-      // 未知指令：靜默
-      return;
+      return; // 未知指令：靜默
   }
 }
 
 // ─────────────────────────────────────────────────────────
 // #註冊管理群 <商家名>
-// 在一個尚未綁定的群組裡執行，把該群註冊為 internal group，
-// 並把當下打指令的成員寫為第一個 admin。
 
 async function registerInternalGroup(
   ctx: AdminCommandContext,
@@ -57,7 +75,7 @@ async function registerInternalGroup(
   line: LineClient
 ): Promise<void> {
   if (ctx.source.type !== 'group') {
-    await reply(line, ctx, 'This command must be sent in a group.');
+    await reply(line, ctx, '請在內部管理群執行這個指令');
     return;
   }
   const groupId = ctx.source.groupId;
@@ -65,8 +83,7 @@ async function registerInternalGroup(
 
   const body = (ctx.event.message as { text: string }).text.trim();
   const firstLine = body.split('\n', 1)[0]!;
-  const parts = firstLine.split(/\s+/);
-  const merchantName = parts.slice(1).join(' ').trim() || '商家';
+  const merchantName = firstLine.split(/\s+/).slice(1).join(' ').trim() || '商家';
   const merchantId = slugify(merchantName);
 
   const existing = await env.DB.prepare(
@@ -144,7 +161,6 @@ async function openCampaign(
 
   const { shortName, deadlineAt, bankAccount, products } = parsed.input;
 
-  // 防止 short_name 撞名（同商家同時兩場 active 用同名）
   const dup = await findByShortName(env, ctx.merchantId, shortName);
   if (dup) {
     await reply(line, ctx, `❌ 已經有一場 active 的「${shortName}」團了，請先截止再開新團`);
@@ -198,7 +214,6 @@ async function openCampaign(
 
 // ─────────────────────────────────────────────────────────
 // #綁定客戶群 <團名>
-// 在客戶大群裡執行，把當前群組綁定到指定的 active campaign。
 
 async function bindCustomerGroup(
   ctx: AdminCommandContext,
@@ -210,6 +225,7 @@ async function bindCustomerGroup(
     return;
   }
   const groupId = ctx.source.groupId;
+  const userId = ctx.source.userId;
 
   const body = (ctx.event.message as { text: string }).text.trim();
   const firstLine = body.split('\n', 1)[0]!;
@@ -220,8 +236,6 @@ async function bindCustomerGroup(
     return;
   }
 
-  // 從現有 admin 看這個 user 屬於哪個 merchant
-  const userId = ctx.source.userId;
   if (!userId) {
     await reply(line, ctx, '無法判定身份');
     return;
@@ -287,14 +301,296 @@ async function listCampaigns(
 }
 
 // ─────────────────────────────────────────────────────────
+// #改截止 <團名> <時間>
+
+async function changeDeadline(
+  ctx: AdminCommandContext,
+  env: Env,
+  line: LineClient
+): Promise<void> {
+  if (!ctx.merchantId) {
+    await reply(line, ctx, '此群組尚未註冊為管理群');
+    return;
+  }
+  const body = (ctx.event.message as { text: string }).text.trim();
+  const firstLine = body.split('\n', 1)[0]!;
+  const parts = firstLine.split(/\s+/);
+  if (parts.length < 3) {
+    await reply(line, ctx, '用法：#改截止 <團名> <時間>\n例：#改截止 茂谷柑 23:00');
+    return;
+  }
+  const shortName = parts[1]!;
+  const timeStr = parts.slice(2).join(' ');
+
+  const campaign = await findByShortName(env, ctx.merchantId, shortName);
+  if (!campaign) {
+    await reply(line, ctx, `找不到 active 的「${shortName}」團`);
+    return;
+  }
+
+  const newDeadline = parseDeadline(timeStr);
+  if (newDeadline === null) {
+    await reply(line, ctx, `時間格式不認得：「${timeStr}」`);
+    return;
+  }
+
+  await updateDeadline(env, campaign.id, newDeadline);
+  await reply(
+    line,
+    ctx,
+    `✅ 「${shortName}」團截止改為 ${formatTw(newDeadline)}\n\n` +
+      `📢 請複製下方到客戶大群：\n` +
+      `[${shortName}團] 截止時間改為 ${formatTw(newDeadline)}`
+  );
+}
+
+// ─────────────────────────────────────────────────────────
+// #截止 <團名>（手動立刻截止）
+
+async function closeCampaignCmd(
+  ctx: AdminCommandContext,
+  env: Env,
+  line: LineClient
+): Promise<void> {
+  if (!ctx.merchantId) {
+    await reply(line, ctx, '此群組尚未註冊為管理群');
+    return;
+  }
+  const body = (ctx.event.message as { text: string }).text.trim();
+  const firstLine = body.split('\n', 1)[0]!;
+  const parts = firstLine.split(/\s+/);
+  if (parts.length < 2) {
+    await reply(line, ctx, '用法：#截止 <團名>');
+    return;
+  }
+  const shortName = parts.slice(1).join(' ');
+
+  const campaign = await findByShortName(env, ctx.merchantId, shortName);
+  if (!campaign) {
+    await reply(line, ctx, `找不到 active 的「${shortName}」團`);
+    return;
+  }
+
+  await closeCampaignAtomic(env, campaign.id);
+  await enqueue(env, campaign.id, 'campaign_closed', {
+    shortName,
+    campaignId: campaign.id,
+    byAdmin: true,
+  });
+
+  const stats = await getCampaignStats(env, campaign.id);
+  await reply(
+    line,
+    ctx,
+    `✅ 「${shortName}」團已截止\n` +
+      `總訂單：${stats.total_orders} 筆\n` +
+      `總額：${stats.total_amount} 元\n\n` +
+      `打「#出貨單 ${shortName}」匯出 CSV`
+  );
+}
+
+// ─────────────────────────────────────────────────────────
+// #改單 <訂單號> <新項目>
+// 例：#改單 a7k2 A+3       #改單 a7k2 A+2 B+1
+
+async function editOrder(
+  ctx: AdminCommandContext,
+  env: Env,
+  line: LineClient
+): Promise<void> {
+  if (!ctx.merchantId) {
+    await reply(line, ctx, '此群組尚未註冊為管理群');
+    return;
+  }
+  const body = (ctx.event.message as { text: string }).text.trim();
+  const firstLine = body.split('\n', 1)[0]!;
+  const parts = firstLine.split(/\s+/);
+  if (parts.length < 3) {
+    await reply(line, ctx, '用法：#改單 <訂單號> <新項目>\n例：#改單 a7k2 A+3');
+    return;
+  }
+  const suffix = parts[1]!;
+  const itemsText = parts.slice(2).join(' ');
+
+  const found = await findOrdersBySuffix(env, suffix);
+  if (found.length === 0) {
+    await reply(line, ctx, `找不到訂單 ${suffix}`);
+    return;
+  }
+  if (found.length > 1) {
+    await reply(line, ctx, `訂單號 ${suffix} 撞名，請用完整訂單 ID（例如 20260513-a7k2）`);
+    return;
+  }
+  const order = found[0]!;
+
+  if (order.status !== 'pending_confirm' && order.status !== 'confirmed') {
+    await reply(line, ctx, `訂單狀態為 ${order.status}，無法修改`);
+    return;
+  }
+
+  const productsRes = await env.DB.prepare(
+    `SELECT id AS productId, campaign_id AS campaignId, code, name, price, unit
+     FROM products WHERE campaign_id = ?`
+  ).bind(order.campaign_id).all<ProductCatalog>();
+  const catalog = productsRes.results ?? [];
+
+  const parsed = parseOrderItems(itemsText, catalog);
+  if (!parsed.ok) {
+    await reply(line, ctx, `項目解析失敗：${parsed.reason}\n例：A+3 或 A+2 B+1`);
+    return;
+  }
+
+  if (parsed.order.campaignId !== order.campaign_id) {
+    await reply(line, ctx, '不能改成跨團商品');
+    return;
+  }
+
+  await replaceOrderItems(
+    env,
+    order.id,
+    parsed.order.items.map(i => ({
+      productId: i.productId,
+      quantity: i.quantity,
+      subtotal: i.subtotal,
+    })),
+    parsed.order.totalAmount
+  );
+
+  await enqueue(env, order.campaign_id, 'order_confirmed', {
+    orderId: order.id,
+    userId: order.customer_line_user_id,
+    items: parsed.order.items.map(i => ({
+      productCode: i.productCode,
+      productName: i.productName,
+      quantity: i.quantity,
+    })),
+    totalAmount: parsed.order.totalAmount,
+    edited: true,
+  });
+
+  await reply(
+    line,
+    ctx,
+    `✅ 訂單 #${shortDisplayId(order.id)} 已改\n` +
+      `新總額：${parsed.order.totalAmount} 元\n\n` +
+      `📌 請私下通知客戶確認新內容`
+  );
+}
+
+// ─────────────────────────────────────────────────────────
+// #取消 <訂單號>
+
+async function cancelOrderCmd(
+  ctx: AdminCommandContext,
+  env: Env,
+  line: LineClient
+): Promise<void> {
+  if (!ctx.merchantId) {
+    await reply(line, ctx, '此群組尚未註冊為管理群');
+    return;
+  }
+  const body = (ctx.event.message as { text: string }).text.trim();
+  const firstLine = body.split('\n', 1)[0]!;
+  const parts = firstLine.split(/\s+/);
+  if (parts.length < 2) {
+    await reply(line, ctx, '用法：#取消 <訂單號>');
+    return;
+  }
+  const suffix = parts[1]!;
+
+  const found = await findOrdersBySuffix(env, suffix);
+  if (found.length === 0) {
+    await reply(line, ctx, `找不到訂單 ${suffix}`);
+    return;
+  }
+  if (found.length > 1) {
+    await reply(line, ctx, `訂單號 ${suffix} 撞名，請用完整訂單 ID`);
+    return;
+  }
+  const order = found[0]!;
+
+  const ok = await cancelOrder(env, order.id);
+  if (!ok) {
+    await reply(line, ctx, `訂單已是 ${order.status}，無法取消`);
+    return;
+  }
+
+  await enqueue(env, order.campaign_id, 'order_cancelled', {
+    orderId: order.id,
+    userId: order.customer_line_user_id,
+    byAdmin: true,
+  });
+
+  await reply(line, ctx, `✅ 訂單 #${shortDisplayId(order.id)} 已取消`);
+}
+
+// ─────────────────────────────────────────────────────────
+// #查 <關鍵字>
+
+async function queryCustomer(
+  ctx: AdminCommandContext,
+  env: Env,
+  line: LineClient
+): Promise<void> {
+  if (!ctx.merchantId) {
+    await reply(line, ctx, '此群組尚未註冊為管理群');
+    return;
+  }
+  const body = (ctx.event.message as { text: string }).text.trim();
+  const firstLine = body.split('\n', 1)[0]!;
+  const parts = firstLine.split(/\s+/);
+  if (parts.length < 2) {
+    await reply(line, ctx, '用法：#查 <客戶名稱關鍵字>');
+    return;
+  }
+  const keyword = parts.slice(1).join(' ');
+
+  const customers = await env.DB.prepare(
+    `SELECT line_user_id, display_name FROM customers
+     WHERE merchant_id = ? AND display_name LIKE ?
+     LIMIT 5`
+  ).bind(ctx.merchantId, `%${keyword}%`).all<{ line_user_id: string; display_name: string | null }>();
+
+  const rows = customers.results ?? [];
+  if (rows.length === 0) {
+    await reply(line, ctx, `找不到名稱含「${keyword}」的客戶`);
+    return;
+  }
+
+  let result = `🔍 找到 ${rows.length} 位客戶含「${keyword}」：\n`;
+  for (const c of rows) {
+    const orders = await env.DB.prepare(
+      `SELECT o.id, o.status, o.total_amount, camp.short_name AS campaign_name
+       FROM orders o JOIN campaigns camp ON camp.id = o.campaign_id
+       WHERE o.customer_line_user_id = ?
+       ORDER BY o.created_at DESC LIMIT 5`
+    ).bind(c.line_user_id).all<{
+      id: string;
+      status: string;
+      total_amount: number;
+      campaign_name: string;
+    }>();
+
+    result += `\n👤 ${c.display_name ?? '(無名)'}：\n`;
+    if (!orders.results || orders.results.length === 0) {
+      result += '  (沒有訂單)\n';
+    } else {
+      for (const o of orders.results) {
+        result += `  #${shortDisplayId(o.id)} [${o.campaign_name}] ${o.status} ${o.total_amount}元\n`;
+      }
+    }
+  }
+
+  await reply(line, ctx, result.trim());
+}
+
+// ─────────────────────────────────────────────────────────
 // helpers
 
 function slugify(s: string): string {
-  // 中文 → 簡單 hash slug；英文 → 小寫去空白
   if (/^[\x00-\x7F]+$/.test(s)) {
     return s.toLowerCase().replace(/\s+/g, '_').replace(/[^a-z0-9_]/g, '');
   }
-  // 中文：用前 2 字的 unicode codepoint hex
   let hash = '';
   for (let i = 0; i < Math.min(s.length, 4); i++) {
     hash += s.charCodeAt(i).toString(16);
@@ -306,7 +602,6 @@ async function reply(line: LineClient, ctx: AdminCommandContext, message: string
   await line.reply(ctx.event.replyToken, [text(message)]);
 }
 
-// 供 dispatcher 補充：群組裡下指令的成員自動 upsert 為 admin
 export async function ensureAdminFromGroup(
   env: Env,
   line: LineClient,
