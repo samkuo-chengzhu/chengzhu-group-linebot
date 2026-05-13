@@ -296,7 +296,28 @@ async function bindCustomerGroup(
     `UPDATE campaigns SET customer_group_id = ? WHERE id = ?`
   ).bind(groupId, campaign.id).run();
 
-  await reply(line, ctx, `✅ 已綁定「${shortName}」團到本群。客戶現在可以打「#單 代號+數量」下單了 🍊`);
+  // 撈商品組客戶公告，直接在本群發
+  const productsRes = await env.DB.prepare(
+    `SELECT code, name, price FROM products WHERE campaign_id = ? ORDER BY code`
+  ).bind(campaign.id).all<{ code: string; name: string; price: number }>();
+  const productLines = (productsRes.results ?? [])
+    .map(p => `${p.code} ${p.name} / ${p.price}`)
+    .join('\n');
+
+  const announcement =
+    `━━━━━━━━━━━━━━━\n` +
+    `🛒 [${shortName}團] 開團囉！\n\n` +
+    `留言「#單 代號+數量」即下單：\n` +
+    `${productLines}\n\n` +
+    `⏰ 截止 ${formatTw(campaign.deadline_at)}\n` +
+    `👋 第一次下單請先加我好友：\n` +
+    `${env.LINE_ADD_FRIEND_URL}\n` +
+    `━━━━━━━━━━━━━━━`;
+
+  await line.reply(ctx.event.replyToken, [
+    text(`✅ 已綁定「${shortName}」團到本群 🍊`),
+    text(announcement),
+  ]);
 }
 
 // ─────────────────────────────────────────────────────────
