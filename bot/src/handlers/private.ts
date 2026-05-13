@@ -1,26 +1,9 @@
-// 私訊處理
-// - admin：解析 # 指令（v1 主要在內部群下，私訊先預留）
-// - customer：偵測「改 / 取消」轉介人工；其他靜默
+// 私訊客戶處理：偵測「改 / 取消」轉介人工；其他靜默
+// (admin 私訊指令由 dispatch.ts 統一路由到 admin/commands.ts)
 
 import { LineClient, text } from '../line/client';
 import type { Env, LineMessageEvent } from '../types';
 import type { SourceContext } from './context';
-
-export async function handlePrivateAdminMessage(
-  event: LineMessageEvent,
-  _ctx: Extract<SourceContext, { kind: 'private_admin' }>,
-  _env: Env,
-  line: LineClient
-): Promise<void> {
-  if (event.message.type !== 'text') return;
-  const body = event.message.text.trim();
-  if (!body.startsWith('#')) return;
-
-  // TODO: 共用 internal.ts 的 admin dispatcher
-  await line.reply(event.replyToken, [
-    text(`(私訊 admin) 收到「${body}」— v1 建議在內部管理群下指令`),
-  ]);
-}
 
 export async function handlePrivateCustomerMessage(
   event: LineMessageEvent,
