@@ -11,6 +11,8 @@ import { Hono } from 'hono';
 import { verifyLineSignature } from './line/signature';
 import { handleEvent } from './handlers/dispatch';
 import { runScheduledJobs } from './jobs/scheduled';
+import { verifyExportToken } from './utils/sign';
+import { buildShipmentCsv } from './jobs/export-csv';
 import type { Env, LineWebhookBody } from './types';
 
 const app = new Hono<{ Bindings: Env }>();
@@ -41,10 +43,25 @@ app.post('/line/webhook', async (c) => {
   return c.text('OK', 200);
 });
 
-app.get('/export/:token', (c) => {
-  // TODO: 驗證 token 簽章（HMAC with EXPORT_SIGNING_SECRET）+ 過期檢查
-  // → 撈 campaign 訂單 → 產生 CSV
-  return c.text('export stub', 501);
+// 出貨單下載：admin 透過 #出貨單 拿到簽章 URL，這裡驗證並回 CSV
+app.get('/export/:filename', async (c) => {
+  const filename = c.req.param('filename');
+  const m = filename.match(/^(.+)\.csv$/);
+  if (!m) return c.text('Not found', 404);
+
+  const verified = await verifyExportToken(m[1]!, c.env.EXPORT_SIGNING_SECRET);
+  if (!verified) return c.text('Invalid or expired token', 403);
+
+  const result = await buildShipmentCsv(c.env, verified.campaignId);
+  if (!result) return c.text('Campaign not found', 404);
+
+  return new Response(result.body, {
+    headers: {
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(result.filename)}`,
+      'Cache-Control': 'no-store',
+    },
+  });
 });
 
 export default {

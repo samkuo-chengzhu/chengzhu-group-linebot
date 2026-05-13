@@ -6,3 +6,5 @@ LINE_CHANNEL_SECRET=
 EXPORT_SIGNING_SECRET=
 # 加好友連結，LINE Official Account Manager 取得 (例：https://lin.ee/xxxxxxx)
 LINE_ADD_FRIEND_URL=
+# 本機開發時，cloudflared tunnel 給的 URL（不含尾斜線）
+PUBLIC_BASE_URL=

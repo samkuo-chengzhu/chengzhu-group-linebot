@@ -3,6 +3,9 @@ main = "src/index.ts"
 compatibility_date = "2026-05-01"
 compatibility_flags = ["nodejs_compat"]
 
+[vars]
+PUBLIC_BASE_URL = "https://bot.chengzhu.co"
+
 # 部署後綁定 custom domain bot.chengzhu.co (在 Cloudflare Dashboard 設定)
 
 [[d1_databases]]

@@ -6,6 +6,8 @@ export interface Env {
   EXPORT_SIGNING_SECRET: string;
   // 加好友連結 (LINE Official Account 的 lin.ee/... 短網址)
   LINE_ADD_FRIEND_URL: string;
+  // 對外網址，用於組出貨單下載連結。例：https://bot.chengzhu.co
+  PUBLIC_BASE_URL: string;
 }
 
 // LINE webhook payload（只列我們會用到的欄位，省得帶滿）

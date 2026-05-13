@@ -23,6 +23,7 @@ import { parseOpenCampaign } from './parsers';
 import { parseOrderItems, type ProductCatalog } from '../line/parser';
 import { newOrderId, shortDisplayId } from '../utils/id';
 import { formatTw, parseDeadline } from '../utils/time';
+import { signExportToken } from '../utils/sign';
 
 export interface AdminCommandContext {
   event: LineMessageEvent;
@@ -61,6 +62,8 @@ export async function dispatchAdminCommand(
       return cancelOrderCmd(ctx, env, line);
     case '查':
       return queryCustomer(ctx, env, line);
+    case '出貨單':
+      return exportCampaign(ctx, env, line);
     default:
       return; // 未知指令：靜默
   }
@@ -582,6 +585,54 @@ async function queryCustomer(
   }
 
   await reply(line, ctx, result.trim());
+}
+
+// ─────────────────────────────────────────────────────────
+// #出貨單 <團名>
+
+async function exportCampaign(
+  ctx: AdminCommandContext,
+  env: Env,
+  line: LineClient
+): Promise<void> {
+  if (!ctx.merchantId) {
+    await reply(line, ctx, '此群組尚未註冊為管理群');
+    return;
+  }
+  const body = (ctx.event.message as { text: string }).text.trim();
+  const firstLine = body.split('\n', 1)[0]!;
+  const parts = firstLine.split(/\s+/);
+  if (parts.length < 2) {
+    await reply(line, ctx, '用法：#出貨單 <團名>');
+    return;
+  }
+  const shortName = parts.slice(1).join(' ');
+
+  // 找該商家任何 status 的同名 campaign（最新一場）
+  const campaign = await env.DB.prepare(
+    `SELECT id, short_name, status FROM campaigns
+     WHERE merchant_id = ? AND short_name = ?
+     ORDER BY created_at DESC LIMIT 1`
+  ).bind(ctx.merchantId, shortName).first<{ id: string; short_name: string; status: string }>();
+
+  if (!campaign) {
+    await reply(line, ctx, `找不到「${shortName}」團`);
+    return;
+  }
+
+  const token = await signExportToken(campaign.id, env.EXPORT_SIGNING_SECRET);
+  const baseUrl = env.PUBLIC_BASE_URL.replace(/\/$/, '');
+  const url = `${baseUrl}/export/${token}.csv`;
+
+  const note =
+    campaign.status === 'open'
+      ? '⚠️ 此團尚未截止，匯出僅含已確認訂單' : '';
+
+  await reply(
+    line,
+    ctx,
+    `📋 「${shortName}」團出貨單（10 分鐘內有效）：\n${url}${note ? '\n\n' + note : ''}`
+  );
 }
 
 // ─────────────────────────────────────────────────────────
