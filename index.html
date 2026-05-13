@@ -1,0 +1,745 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LINE 團購自動收單系統｜橙築國際</title>
+<meta name="description" content="保留客戶熟悉的群組喊單方式，訂單在客戶個人 LINE 自動發確認卡片，群組維持熱鬧氛圍。從手抄記事本到 0 秒自動收單。">
+<meta property="og:title" content="LINE 團購自動收單系統｜橙築國際">
+<meta property="og:description" content="客戶在群組用熟悉的方式喊單，每筆訂單自動整理並發確認到客戶個人 LINE。">
+<meta property="og:type" content="website">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@500;600;700&family=Fraunces:opsz,wght@9..144,500;9..144,700&display=swap" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/dist/tabler-icons.min.css" rel="stylesheet">
+<style>
+:root {
+  --orange: #E66A1A;
+  --orange-dark: #B85214;
+  --orange-soft: #FFE5D0;
+  --orange-pale: #FFF4E8;
+  --ink: #1F1B16;
+  --ink-soft: #5C5751;
+  --ink-faint: #8E8A83;
+  --cream: #FAF7F2;
+  --paper: #FFFFFF;
+  --line: rgba(31, 27, 22, 0.08);
+  --line-soft: rgba(31, 27, 22, 0.05);
+  --green-bg: #DDF4E1;
+  --green-text: #1F6234;
+  --blue-bg: #DEEBFB;
+  --blue-text: #0E4A87;
+  --pink-bg: #FBE5EB;
+  --pink-text: #A03250;
+  --red: #C04848;
+  --serif: 'Noto Serif TC', 'Fraunces', Georgia, serif;
+  --sans: 'Noto Sans TC', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; }
+body {
+  font-family: var(--sans);
+  background: var(--cream);
+  color: var(--ink);
+  line-height: 1.65;
+  -webkit-font-smoothing: antialiased;
+  font-weight: 400;
+}
+.container { max-width: 1100px; margin: 0 auto; padding: 0 1.5rem; }
+.site-header {
+  padding: 1.25rem 0;
+  background: var(--paper);
+  border-bottom: 1px solid var(--line);
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  backdrop-filter: blur(8px);
+  background: rgba(255, 255, 255, 0.92);
+}
+.header-row { display: flex; align-items: center; justify-content: space-between; }
+.brand { display: flex; align-items: center; gap: 0.75rem; }
+.brand-mark {
+  width: 38px; height: 38px;
+  background: var(--orange);
+  color: var(--paper);
+  border-radius: 9px;
+  display: flex; align-items: center; justify-content: center;
+  font-family: var(--serif);
+  font-weight: 700;
+  font-size: 19px;
+}
+.brand-name { font-weight: 700; font-size: 17px; letter-spacing: -0.01em; }
+.brand-tagline { font-size: 11.5px; color: var(--ink-faint); margin-top: 1px; }
+.header-link {
+  font-size: 14px;
+  color: var(--ink-soft);
+  text-decoration: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.header-link:hover { color: var(--orange); }
+.hero {
+  padding: 5rem 0 3rem;
+  position: relative;
+  overflow: hidden;
+}
+.hero::before {
+  content: '';
+  position: absolute;
+  top: -120px; right: -120px;
+  width: 380px; height: 380px;
+  background: radial-gradient(circle, var(--orange-soft) 0%, transparent 70%);
+  border-radius: 50%;
+  opacity: 0.5;
+  pointer-events: none;
+}
+.hero-inner { position: relative; max-width: 760px; }
+.hero-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  background: var(--paper);
+  color: var(--orange);
+  border: 1px solid var(--orange-soft);
+  border-radius: 100px;
+  font-size: 13px;
+  font-weight: 500;
+  margin-bottom: 1.5rem;
+  opacity: 0;
+  animation: fadeup 0.6s 0.05s ease-out forwards;
+}
+.hero h1 {
+  font-family: var(--serif);
+  font-size: clamp(28px, 5vw, 44px);
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+  margin-bottom: 1.25rem;
+  color: var(--ink);
+  opacity: 0;
+  animation: fadeup 0.7s 0.15s ease-out forwards;
+}
+.hero h1 .accent {
+  color: var(--orange);
+  font-style: italic;
+}
+.hero p {
+  font-size: 17px;
+  color: var(--ink-soft);
+  max-width: 620px;
+  line-height: 1.75;
+  opacity: 0;
+  animation: fadeup 0.7s 0.3s ease-out forwards;
+}
+@keyframes fadeup {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-tag, .hero h1, .hero p { opacity: 1; animation: none; }
+}
+.demo-section { padding: 1rem 0 4rem; }
+.demo-wrap {
+  background: var(--paper);
+  padding: 1.75rem;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  opacity: 0;
+  animation: fadeup 0.8s 0.45s ease-out forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .demo-wrap { opacity: 1; animation: none; }
+}
+.demo-instructions {
+  font-size: 13px;
+  color: var(--ink-faint);
+  text-align: center;
+  margin-bottom: 1.25rem;
+  padding-bottom: 1.25rem;
+  border-bottom: 1px solid var(--line-soft);
+}
+.demo-instructions strong { color: var(--orange); font-weight: 500; }
+.phones { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 1.25rem; }
+.plb {
+  font-size: 12.5px;
+  color: var(--ink-soft);
+  margin: 0 0 10px;
+  text-align: center;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+.phone {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  height: 520px;
+}
+.ph-head {
+  background: var(--cream);
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ph-head-title { font-size: 13.5px; font-weight: 500; line-height: 1.2; }
+.ph-head-sub { font-size: 11.5px; color: var(--ink-faint); line-height: 1.2; margin-top: 2px; }
+.ph-body {
+  flex: 1;
+  padding: 14px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: #F5F2EC;
+}
+.av {
+  width: 30px; height: 30px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 11px;
+  font-weight: 500;
+}
+.msg { display: flex; gap: 6px; align-items: flex-start; }
+.msg.self { justify-content: flex-end; }
+.msg.self .av { display: none; }
+.msg-c { display: flex; flex-direction: column; gap: 3px; max-width: 215px; }
+.msg.self .msg-c { align-items: flex-end; }
+.msg-name { font-size: 11.5px; color: var(--ink-faint); padding: 0 4px; }
+.bub {
+  padding: 8px 12px;
+  border-radius: 14px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  word-wrap: break-word;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  white-space: pre-line;
+}
+.msg.self .bub {
+  background: var(--green-bg);
+  color: var(--green-text);
+  border-color: transparent;
+}
+.crd {
+  background: var(--blue-bg);
+  color: var(--blue-text);
+  padding: 11px 13px;
+  border-radius: 12px;
+  font-size: 12.5px;
+  max-width: 215px;
+}
+.crow { display: flex; justify-content: space-between; padding: 2px 0; }
+.ctot {
+  display: flex;
+  justify-content: space-between;
+  padding-top: 7px;
+  margin-top: 5px;
+  font-weight: 500;
+  border-top: 1px solid rgba(14, 74, 135, 0.18);
+}
+.cbtns { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px; margin-top: 10px; }
+.cbtn {
+  padding: 7px 4px;
+  font-size: 12.5px;
+  text-align: center;
+  background: var(--paper);
+  color: var(--ink-soft);
+  border-radius: 7px;
+  border: 1px solid rgba(14, 74, 135, 0.12);
+  cursor: default;
+  font-family: inherit;
+}
+.cbtn.pri {
+  background: var(--green-bg);
+  color: var(--green-text);
+  border-color: transparent;
+  font-weight: 500;
+  cursor: pointer;
+  transition: opacity 0.15s;
+}
+.cbtn.pri:hover { opacity: 0.85; }
+.hd { display: none; }
+.live-dot {
+  display: inline-block;
+  width: 7px; height: 7px;
+  border-radius: 50%;
+  background: var(--red);
+  margin-right: 5px;
+  vertical-align: 1px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .live-dot { animation: bk 1.4s ease-in-out infinite; }
+  @keyframes bk { 0%,100% { opacity: 1; } 50% { opacity: 0.35; } }
+  .fi { animation: fia 0.35s cubic-bezier(0.16, 1, 0.3, 1); }
+  @keyframes fia { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+}
+.ctrls {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  align-items: center;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line-soft);
+  flex-wrap: wrap;
+}
+.btn {
+  padding: 11px 20px;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  font-size: 14px;
+  font-family: inherit;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.btn:hover:not(:disabled) {
+  background: var(--cream);
+  border-color: rgba(31, 27, 22, 0.18);
+}
+.btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.btn.primary {
+  background: var(--orange);
+  color: var(--paper);
+  border-color: var(--orange);
+}
+.btn.primary:hover:not(:disabled) {
+  background: var(--orange-dark);
+  border-color: var(--orange-dark);
+}
+.features {
+  padding: 4.5rem 0;
+  background: var(--paper);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.section-label {
+  font-size: 13px;
+  color: var(--orange);
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-align: center;
+  margin-bottom: 0.5rem;
+}
+.section-title {
+  font-family: var(--serif);
+  text-align: center;
+  font-size: clamp(24px, 3.5vw, 32px);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  margin-bottom: 3rem;
+  line-height: 1.3;
+}
+.feature-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.5rem; }
+.feature {
+  padding: 2rem 1.5rem;
+  background: var(--cream);
+  border-radius: 14px;
+  border: 1px solid var(--line-soft);
+  transition: transform 0.2s, border-color 0.2s;
+}
+.feature:hover { transform: translateY(-2px); border-color: var(--line); }
+.feature-icon {
+  width: 48px; height: 48px;
+  background: var(--orange-soft);
+  color: var(--orange-dark);
+  border-radius: 11px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 24px;
+  margin-bottom: 1.25rem;
+}
+.feature h3 {
+  font-size: 17px;
+  font-weight: 700;
+  margin-bottom: 0.6rem;
+  letter-spacing: -0.005em;
+}
+.feature p { font-size: 14.5px; color: var(--ink-soft); line-height: 1.7; }
+.comparison {
+  padding: 4.5rem 0;
+  background: var(--cream);
+}
+.compare-card {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 2rem;
+  max-width: 760px;
+  margin: 0 auto;
+}
+.compare-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+  padding: 1.1rem 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+.compare-row:last-child { border-bottom: none; }
+.compare-row .before, .compare-row .after { font-size: 14.5px; }
+.compare-row .before { color: var(--ink-faint); text-decoration: line-through; }
+.compare-row .after { color: var(--ink); font-weight: 500; display: flex; align-items: center; gap: 6px; }
+.compare-row .after i { color: var(--orange); }
+.compare-head {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+  padding-bottom: 0.75rem;
+  margin-bottom: 0.5rem;
+  border-bottom: 1px solid var(--line);
+  font-size: 12.5px;
+  color: var(--ink-faint);
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.cta {
+  padding: 5rem 0;
+  text-align: center;
+  background: var(--paper);
+  border-top: 1px solid var(--line);
+}
+.cta h2 {
+  font-family: var(--serif);
+  font-size: clamp(26px, 4vw, 36px);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  margin-bottom: 0.75rem;
+  line-height: 1.3;
+}
+.cta p { color: var(--ink-soft); margin-bottom: 2rem; max-width: 480px; margin-left: auto; margin-right: auto; font-size: 16px; }
+.cta-buttons { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+.cta-btn {
+  padding: 13px 28px;
+  background: var(--orange);
+  color: var(--paper);
+  border: none;
+  border-radius: 9px;
+  font-size: 15px;
+  font-weight: 500;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  transition: all 0.15s;
+  font-family: inherit;
+}
+.cta-btn:hover { background: var(--orange-dark); }
+.cta-btn.outline {
+  background: transparent;
+  color: var(--orange);
+  border: 1.5px solid var(--orange);
+}
+.cta-btn.outline:hover { background: var(--orange-pale); }
+.site-footer {
+  padding: 2.5rem 0;
+  text-align: center;
+  font-size: 13.5px;
+  color: var(--ink-faint);
+  border-top: 1px solid var(--line);
+}
+.demo-badge {
+  display: inline-block;
+  padding: 4px 11px;
+  background: var(--orange-pale);
+  color: var(--orange-dark);
+  border-radius: 100px;
+  font-size: 11.5px;
+  font-weight: 500;
+  margin-bottom: 0.6rem;
+  letter-spacing: 0.04em;
+}
+.footer-brand { color: var(--ink-soft); font-weight: 500; margin-bottom: 4px; }
+@media (max-width: 768px) {
+  .hero { padding: 3rem 0 2rem; }
+  .hero::before { width: 240px; height: 240px; top: -80px; right: -80px; }
+  .phones { grid-template-columns: 1fr; }
+  .phone { height: 470px; }
+  .feature-grid { grid-template-columns: 1fr; gap: 1rem; }
+  .feature { padding: 1.5rem; }
+  .features, .comparison, .cta { padding: 3rem 0; }
+  .ctrls { flex-direction: column; align-items: stretch; }
+  .ctrls .btn { justify-content: center; }
+  .compare-card { padding: 1.5rem; }
+  .compare-row { padding: 0.9rem 0; }
+  .header-link span { display: none; }
+}
+</style>
+</head>
+<body>
+<header class="site-header">
+  <div class="container header-row">
+    <div class="brand">
+      <div class="brand-mark">橙</div>
+      <div>
+        <div class="brand-name">橙築國際</div>
+        <div class="brand-tagline">LINE Bot 客製開發</div>
+      </div>
+    </div>
+    <a class="header-link" href="mailto:sam.kuo@chengzhu.co">
+      <i class="ti ti-mail" aria-hidden="true"></i>
+      <span>聯絡我們</span>
+    </a>
+  </div>
+</header>
+
+<section class="hero">
+  <div class="container hero-inner">
+    <span class="hero-tag"><i class="ti ti-sparkles" aria-hidden="true"></i> 互動示範｜為團購主設計</span>
+    <h1>客戶在群組<span class="accent">喊單</span>，訂單<br>自動整理好</h1>
+    <p>保留客戶熟悉的下單方式，每筆訂單在客戶個人 LINE 收到正式確認卡片，群組維持熱鬧氛圍。從手抄記事本到 0 秒自動收單。</p>
+  </div>
+</section>
+
+<section class="demo-section">
+  <div class="container">
+    <div class="demo-wrap">
+      <p class="demo-instructions">點下方按鈕，依序體驗 <strong>1 → 2 → 3</strong>，或點訂單卡片裡的<strong>「確認」</strong>直接進入下一步</p>
+      <div class="phones">
+        <div>
+          <p class="plb">LINE 群組（多人直播喊單）</p>
+          <div class="phone">
+            <div class="ph-head">
+              <div class="av" style="background: var(--orange-soft); color: var(--orange-dark);">茂</div>
+              <div>
+                <div class="ph-head-title">茂谷柑團購群</div>
+                <div class="ph-head-sub"><span class="live-dot"></span>28 人 · 阿慶姐主持</div>
+              </div>
+            </div>
+            <div class="ph-body" id="gb">
+              <div class="msg">
+                <div class="av" style="background: var(--orange-soft); color: var(--orange-dark);">慶</div>
+                <div class="msg-c">
+                  <span class="msg-name">阿慶姐</span>
+                  <div class="bub">今日開團，留言「代號+數量」即下單：
+A 茂谷柑 5斤 / 350
+B 愛文芒果 3斤 / 280
+C 巨峰葡萄 2斤 / 320
+截止 23:00</div>
+                </div>
+              </div>
+              <div class="msg self hd" id="g1">
+                <div class="msg-c">
+                  <span class="msg-name">林媽媽</span>
+                  <div class="bub">A+2</div>
+                </div>
+              </div>
+              <div class="msg hd" id="g2">
+                <div class="av" style="background: var(--blue-bg); color: var(--blue-text);">B</div>
+                <div class="msg-c">
+                  <span class="msg-name">訂單助手</span>
+                  <div class="bub">林媽媽剛訂了茂谷柑 ×2</div>
+                </div>
+              </div>
+              <div class="msg hd" id="g3">
+                <div class="av" style="background: var(--green-bg); color: var(--green-text);">王</div>
+                <div class="msg-c">
+                  <span class="msg-name">王太太</span>
+                  <div class="bub">B+1</div>
+                </div>
+              </div>
+              <div class="msg hd" id="g4">
+                <div class="av" style="background: var(--pink-bg); color: var(--pink-text);">陳</div>
+                <div class="msg-c">
+                  <span class="msg-name">陳先生</span>
+                  <div class="bub">C+2</div>
+                </div>
+              </div>
+              <div class="msg hd" id="g5">
+                <div class="av" style="background: var(--blue-bg); color: var(--blue-text);">B</div>
+                <div class="msg-c">
+                  <span class="msg-name">訂單助手</span>
+                  <div class="bub">王太太剛訂了愛文芒果 ×1
+陳先生剛訂了巨峰葡萄 ×2</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div>
+          <p class="plb">林媽媽的個人 LINE 私訊</p>
+          <div class="phone">
+            <div class="ph-head">
+              <div class="av" style="background: var(--blue-bg); color: var(--blue-text);">B</div>
+              <div>
+                <div class="ph-head-title">訂單助手</div>
+                <div class="ph-head-sub">官方帳號 · 已認證</div>
+              </div>
+            </div>
+            <div class="ph-body" id="pb">
+              <div class="msg hd" id="p1">
+                <div class="av" style="background: var(--blue-bg); color: var(--blue-text);">B</div>
+                <div class="msg-c">
+                  <span class="msg-name">訂單助手</span>
+                  <div class="bub">收到您在群組的留言「A+2」，請確認訂單：</div>
+                  <div class="crd">
+                    <div class="crow"><span>茂谷柑 5斤 × 2</span><span>700</span></div>
+                    <div class="ctot"><span>合計</span><span>700 元</span></div>
+                    <div class="cbtns">
+                      <div class="cbtn pri" onclick="step2()">確認</div>
+                      <div class="cbtn">修改</div>
+                      <div class="cbtn">取消</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="msg self hd" id="p2u">
+                <div class="msg-c">
+                  <span class="msg-name">林媽媽</span>
+                  <div class="bub">已點選「確認」</div>
+                </div>
+              </div>
+              <div class="msg hd" id="p2b">
+                <div class="av" style="background: var(--blue-bg); color: var(--blue-text);">B</div>
+                <div class="msg-c">
+                  <span class="msg-name">訂單助手</span>
+                  <div class="bub">訂單已成立  編號 #20260512-0042
+截止後將通知您出貨時間</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="ctrls">
+        <button class="btn primary" onclick="step1()" id="b1"><i class="ti ti-player-play" aria-hidden="true"></i> 1. 客戶在群組喊單</button>
+        <button class="btn" onclick="step2()" id="b2" disabled><i class="ti ti-player-play" aria-hidden="true"></i> 2. 客戶在私訊確認</button>
+        <button class="btn" onclick="step3()" id="b3" disabled><i class="ti ti-player-play" aria-hidden="true"></i> 3. 群組熱鬧</button>
+        <button class="btn" onclick="rst()"><i class="ti ti-refresh" aria-hidden="true"></i> 重置</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="features">
+  <div class="container">
+    <div class="section-label">三大特色</div>
+    <h2 class="section-title">客戶不換習慣，訂單不再手抄</h2>
+    <div class="feature-grid">
+      <div class="feature">
+        <div class="feature-icon"><i class="ti ti-user-check" aria-hidden="true"></i></div>
+        <h3>客戶不用學新東西</h3>
+        <p>用熟悉的「A+2」「+1」短關鍵字喊單，跟現在群組或記事本一模一樣，零學習成本。</p>
+      </div>
+      <div class="feature">
+        <div class="feature-icon"><i class="ti ti-shield-check" aria-hidden="true"></i></div>
+        <h3>每筆訂單正式確認</h3>
+        <p>客戶在個人 LINE 收到確認卡片，看到品項、數量、金額後親自確認，不會誤單，是法律防線。</p>
+      </div>
+      <div class="feature">
+        <div class="feature-icon"><i class="ti ti-users-group" aria-hidden="true"></i></div>
+        <h3>群組保持熱鬧</h3>
+        <p>訂單成立後自動廣播到群組，只說「誰訂了什麼」，不公開金額，社交證明完整保留。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="comparison">
+  <div class="container">
+    <div class="section-label">差異</div>
+    <h2 class="section-title">從手抄記事本到 0 秒自動</h2>
+    <div class="compare-card">
+      <div class="compare-head">
+        <div>現在</div>
+        <div>使用本系統</div>
+      </div>
+      <div class="compare-row">
+        <div class="before">每天花 3 小時手抄訂單</div>
+        <div class="after"><i class="ti ti-arrow-right" aria-hidden="true"></i> 0 秒，留言瞬間入庫</div>
+      </div>
+      <div class="compare-row">
+        <div class="before">客戶亂打你看不懂</div>
+        <div class="after"><i class="ti ti-arrow-right" aria-hidden="true"></i> 確認卡片防誤單</div>
+      </div>
+      <div class="compare-row">
+        <div class="before">截止後整理 Excel 整晚</div>
+        <div class="after"><i class="ti ti-arrow-right" aria-hidden="true"></i> 一鍵匯出出貨單</div>
+      </div>
+      <div class="compare-row">
+        <div class="before">客戶改單對不上</div>
+        <div class="after"><i class="ti ti-arrow-right" aria-hidden="true"></i> 修改/取消自動處理</div>
+      </div>
+      <div class="compare-row">
+        <div class="before">沒有銷售數據</div>
+        <div class="after"><i class="ti ti-arrow-right" aria-hidden="true"></i> 後台即時看商品熱賣度</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="cta">
+  <div class="container">
+    <h2>想為您的團購裝一套？</h2>
+    <p>每個團媽的需求都不同，先聊聊您的下單方式，再給您客製建議。</p>
+    <div class="cta-buttons">
+      <a class="cta-btn" href="mailto:sam.kuo@chengzhu.co?subject=LINE%20%E5%9C%98%E8%B3%BC%E7%B3%BB%E7%B5%B1%E8%A9%A2%E5%95%8F"><i class="ti ti-mail" aria-hidden="true"></i> 寄信給 Sam</a>
+      <a class="cta-btn outline" href="https://chengzhu.co"><i class="ti ti-world" aria-hidden="true"></i> 橙築國際官網</a>
+    </div>
+  </div>
+</section>
+
+<footer class="site-footer">
+  <div class="container">
+    <div class="demo-badge">DEMO 示範頁面</div>
+    <p class="footer-brand">橙築國際 chengzhu.co</p>
+    <p>LINE Bot 客製開發｜室內設計｜外匯車</p>
+    <p style="margin-top: 8px; font-size: 12px;">© 2026 橙築國際 All rights reserved</p>
+  </div>
+</footer>
+
+<script>
+function rev(id) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.classList.remove('hd');
+  el.classList.add('fi');
+  const body = el.closest('.ph-body');
+  if (body) setTimeout(() => { body.scrollTop = body.scrollHeight; }, 60);
+}
+function hide(id) {
+  const el = document.getElementById(id);
+  if (el) { el.classList.add('hd'); el.classList.remove('fi'); }
+}
+function step1() {
+  rev('g1');
+  setTimeout(() => rev('p1'), 700);
+  document.getElementById('b1').disabled = true;
+  setTimeout(() => { document.getElementById('b2').disabled = false; }, 800);
+}
+function step2() {
+  const done = document.getElementById('p2b');
+  if (done && !done.classList.contains('hd')) return;
+  if (document.getElementById('p1').classList.contains('hd')) return;
+  rev('p2u');
+  setTimeout(() => rev('p2b'), 500);
+  setTimeout(() => rev('g2'), 1000);
+  document.getElementById('b2').disabled = true;
+  setTimeout(() => { document.getElementById('b3').disabled = false; }, 1100);
+}
+function step3() {
+  rev('g3');
+  setTimeout(() => rev('g4'), 600);
+  setTimeout(() => rev('g5'), 1300);
+  document.getElementById('b3').disabled = true;
+}
+function rst() {
+  ['g1','g2','g3','g4','g5','p1','p2u','p2b'].forEach(hide);
+  document.getElementById('b1').disabled = false;
+  document.getElementById('b2').disabled = true;
+  document.getElementById('b3').disabled = true;
+}
+</script>
+</body>
+</html>
