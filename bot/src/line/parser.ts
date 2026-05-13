@@ -107,15 +107,25 @@ interface Token {
 
 // 把文字切成 (id, qty) 對。支援：
 //   "A+2" "A 2" "A2" "A*2" "Ax2" "A×2"
+//   "A +2"（空格 + 數量符號）"中辣 +3"
 //   "A 兩斤" "A 二盒"
-//   多項以空白或換行分隔："A+2 B+1"
+//   多項分隔：逗號 / 頓號 / 換行（強分隔），或空白後跟新項起頭字元（不是 + x × *）
 function tokenize(text: string): Token[] {
   const tokens: Token[] = [];
-  // 用空白 / 換行 / 半形+全形逗號 切
-  const chunks = text.split(/[\s,，、]+/).filter(Boolean);
-  for (const chunk of chunks) {
-    const tok = parseChunk(chunk);
-    if (tok) tokens.push(tok);
+
+  // 先用「強分隔字元」切：逗號、頓號、換行
+  const groups = text.split(/[,，、\n\r]+/);
+
+  for (const group of groups) {
+    // 在每個 group 內，再用「空白後跟新項起頭」切
+    // 新項起頭 = 不是 + x × * 數字 或空白（也就是看起來像下一個品名的起頭字元）
+    const subChunks = group.split(/\s+(?=[^\s+xX×*\d])/).filter(Boolean);
+    for (const chunk of subChunks) {
+      const t = chunk.trim();
+      if (!t) continue;
+      const tok = parseChunk(t);
+      if (tok) tokens.push(tok);
+    }
   }
   return tokens;
 }
