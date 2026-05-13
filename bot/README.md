@@ -105,25 +105,37 @@ bot/
 
 ---
 
-## 目前完成度 (v1 scaffold)
+## 目前完成度
 
-### ✅ 完成
+### ✅ v1 functional complete
 - 專案配置（wrangler / TS / D1 migration）
-- LINE webhook 簽章驗證（HMAC-SHA256）
-- LINE API client（reply / push / profile）
-- 客戶喊單解析器（`#單 A+2`、`#單 茂谷+2`、多項一次下單）
-- Event dispatcher + source context 判定
-- 加好友 customers upsert + pending_orders 查詢
+- LINE webhook 簽章驗證 + API client + 訊息解析器
+- Event dispatcher + 上下文判定（內部管理群 / 客戶大群 / 私訊）
+- 客戶喊單流程：解析 → 建單 → Flex Message 確認卡（或 pending + 加好友提示）
+- Postback 處理：確認 / 取消 / 修改（轉介人工）
+- 加好友 event：pending_orders → 正式訂單 + 補發確認卡
+- Admin 指令完整套（10 個）：
+  - Bootstrap：`#註冊管理群` / `#綁定客戶群`
+  - 團管理：`#開團` / `#列團` / `#改截止` / `#截止` / `#出貨單`
+  - 訂單管理：`#改單` / `#取消` / `#查`
+- Scheduled handler（每分鐘 cron）：
+  - 自動截止到期的 campaign + pending 訂單作廢
+  - broadcast_buffer batch flush 到內部管理群（5 分鐘 OR 累積 5 筆觸發）
+- CSV 出貨單匯出（10 分鐘簽章 URL，UTF-8 BOM Excel 中文不亂碼）
 
-### 🚧 stub / TODO
-- Admin 指令實作（開團 wizard / 改截止 / 出貨單 / 改單 / 取消）
-- Order 建立 + 確認卡 Flex Message
-- 確認卡 postback 處理（confirm / cancel）
-- Pending → 正式 order 的轉換邏輯
-- Scheduled handler（截止 + broadcast batch flush）
-- CSV 出貨單匯出（含簽章 URL 驗證）
+### 📋 v1 上線前要做
+- LINE channel 設定：應答模式「聊天」/ Webhook ON / 自動回應 OFF / 允許加群組
+- Cloudflare 資源：建立 D1、Worker 部署、`bot.chengzhu.co` custom domain
+- 設定 4 個 secrets：`LINE_CHANNEL_ACCESS_TOKEN`、`LINE_CHANNEL_SECRET`、
+  `EXPORT_SIGNING_SECRET`、`LINE_ADD_FRIEND_URL`
+- 跑 migration：`npm run db:migrate:remote`
+- 跑 typecheck：`npm run typecheck`
 
-### 📋 v1 後待測
-- 阿慶 bootstrap 流程實測：建內部群 → 拉 bot → `#註冊管理群`
-- 喊單 → 加好友 → 確認 → 訂單成立 端到端
-- 一場完整團跑通（開團 → 收 ~20 筆 → 截止 → 出貨單）
+### 🧪 端到端測試（阿慶實際用之前先跑一遍）
+1. 阿慶建一個內部群 → 拉 bot 進去 → 打 `#註冊管理群 阿慶`
+2. 在內部群 paste `#開團` 完整模板
+3. 把 bot 加進客戶大群 → 打 `#綁定客戶群 茂谷柑`
+4. 用測試帳號模擬：客戶 `#單 A+2` → 加好友 → 收確認卡 → 點確認
+5. 等 5 分鐘看內部群有沒有 batch 通知
+6. `#截止 茂谷柑` 或等到截止時間
+7. `#出貨單 茂谷柑` → 點下載 URL → Excel 打開檢查
