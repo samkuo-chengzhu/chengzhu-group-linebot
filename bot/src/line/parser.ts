@@ -10,7 +10,7 @@
 //   3. 對每個識別子嘗試：代號 exact → 名稱 fuzzy
 //   4. 全部命中且唯一 → 成功
 
-import type { ParseResult, ParsedOrder, ParsedOrderItem } from '../types';
+import type { ParseResult, ParsedOrderItem } from '../types';
 
 export interface ProductCatalog {
   campaignId: string;
