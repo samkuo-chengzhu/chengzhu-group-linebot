@@ -4,6 +4,8 @@ export interface Env {
   LINE_CHANNEL_ACCESS_TOKEN: string;
   LINE_CHANNEL_SECRET: string;
   EXPORT_SIGNING_SECRET: string;
+  // 加好友連結 (LINE Official Account 的 lin.ee/... 短網址)
+  LINE_ADD_FRIEND_URL: string;
 }
 
 // LINE webhook payload（只列我們會用到的欄位，省得帶滿）

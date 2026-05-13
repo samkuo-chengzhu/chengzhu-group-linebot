@@ -1,7 +1,12 @@
-// 客戶加 bot 好友 → 檢查 pending_orders，把暫存的訂單意圖轉成正式訂單 + 發確認卡
+// 客戶加 bot 好友 → 標記 is_friend，把暫存的 pending_orders 轉成正式訂單 + 發確認卡
 
-import { LineClient, text } from '../line/client';
+import { LineClient, type LineMessage, text } from '../line/client';
 import type { Env, LineFollowEvent } from '../types';
+import { markFriend } from '../db/customers';
+import { getPendingByUser, deletePending, decodePending } from '../db/pending';
+import { createOrder } from '../db/orders';
+import { getCampaign } from '../db/campaigns';
+import { buildConfirmCard } from '../messages/confirm-card';
 
 export async function handleFollow(
   event: LineFollowEvent,
@@ -11,38 +16,68 @@ export async function handleFollow(
   if (event.source.type !== 'user') return;
   const userId = event.source.userId;
 
-  // 1. upsert customer
   const profile = await line.getProfile(userId);
-  await env.DB.prepare(
-    `INSERT INTO customers (line_user_id, merchant_id, display_name, is_friend, first_seen_at)
-     VALUES (?, ?, ?, 1, ?)
-     ON CONFLICT(line_user_id) DO UPDATE SET
-       is_friend = 1,
-       display_name = COALESCE(excluded.display_name, customers.display_name)`
-  ).bind(
-    userId,
-    'qing',  // TODO: v2 多商家時要從 pending_orders 反查 merchant_id
-    profile?.displayName ?? null,
-    Date.now()
-  ).run();
+  const displayName = profile?.displayName ?? null;
 
-  // 2. 看有沒有 pending_orders
-  const pending = await env.DB.prepare(
-    `SELECT campaign_id, raw_message, parsed_items
-     FROM pending_orders WHERE line_user_id = ?`
-  ).bind(userId).all<{ campaign_id: string; raw_message: string; parsed_items: string }>();
+  // v1 寫死 'qing'。v2 要從 pending_orders 反查或從多 merchant 設定推導
+  await markFriend(env, userId, 'qing', displayName);
 
-  if (!pending.results || pending.results.length === 0) {
+  const pending = await getPendingByUser(env, userId);
+  if (pending.length === 0) {
     await line.reply(event.replyToken, [
-      text(`您好 ${profile?.displayName ?? ''} 🍊\n感謝加入！下次在群組看到開團，直接打「#單 代號+數量」就能下單囉。`),
+      text(
+        `您好 ${displayName ?? ''} 🍊 感謝加入！\n` +
+        `下次在群組看到開團，打「#單 代號+數量」即可下單，我會私訊您確認卡。`
+      ),
     ]);
     return;
   }
 
-  // TODO: 把 pending_orders 轉成 orders + 發確認卡 flex message
-  // for (const p of pending.results) { ... }
+  const cards: LineMessage[] = [];
+  for (const p of pending) {
+    const parsed = decodePending(p);
+    const campaign = await getCampaign(env, p.campaign_id);
 
-  await line.reply(event.replyToken, [
-    text(`您好 ${profile?.displayName ?? ''} 🍊\n您剛剛在群組的訂單 (${pending.results.length} 筆) 我們已收到，確認卡稍後送上 (v1 stub)`),
-  ]);
+    // 該團已不在 → 丟掉
+    if (!campaign || campaign.status !== 'open') {
+      await deletePending(env, userId, p.campaign_id);
+      continue;
+    }
+
+    const orderId = await createOrder(env, {
+      customerUserId: userId,
+      parsed,
+      rawMessage: p.raw_message,
+    });
+
+    cards.push(
+      buildConfirmCard({
+        orderId,
+        campaignTitle: campaign.title,
+        parsed,
+        bankAccount: campaign.bank_account,
+      })
+    );
+
+    await deletePending(env, userId, p.campaign_id);
+  }
+
+  if (cards.length === 0) {
+    await line.reply(event.replyToken, [
+      text(
+        `您好 ${displayName ?? ''} 🍊 感謝加入！\n` +
+        `您剛剛的訂單因為團已截止無法成立，下次可以直接「#單 代號+數量」下單。`
+      ),
+    ]);
+    return;
+  }
+
+  // Reply 最多 5 則：1 句問候 + 最多 4 張卡片
+  const intro = text(
+    `您好 ${displayName ?? ''} 🍊\n您在群組的訂單已整理好，請按下方「確認」完成下單：`
+  );
+  await line.reply(event.replyToken, [intro, ...cards.slice(0, 4)]);
+  if (cards.length > 4) {
+    await line.push(userId, cards.slice(4));
+  }
 }

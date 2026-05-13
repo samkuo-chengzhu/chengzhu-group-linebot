@@ -4,3 +4,5 @@
 LINE_CHANNEL_ACCESS_TOKEN=
 LINE_CHANNEL_SECRET=
 EXPORT_SIGNING_SECRET=
+# 加好友連結，LINE Official Account Manager 取得 (例：https://lin.ee/xxxxxxx)
+LINE_ADD_FRIEND_URL=
