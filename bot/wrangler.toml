@@ -11,7 +11,7 @@ PUBLIC_BASE_URL = "https://bot.chengzhu.co"
 [[d1_databases]]
 binding = "DB"
 database_name = "chengzhu-linebot-db"
-database_id = "TBD"  # 跑 npm run db:create 後填入
+database_id = "d7d2d64a-7d70-4322-9f82-07f47bd31cfc"
 
 [triggers]
 crons = ["* * * * *"]  # 每分鐘：截止檢查 + batch 廣播 flush
