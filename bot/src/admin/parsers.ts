@@ -119,12 +119,40 @@ function parseKeyValue(line: string): { key: string; value: string } | null {
 }
 
 function parseProductLine(line: string): ProductInput | null {
-  // "A 茂谷柑 5斤/350" or "A 茂谷柑/350" or "茂 茂谷柑 5斤/350"
-  const m = line.match(/^(\S+)\s+(.+?)\/(\d+)\s*$/);
-  if (!m) return null;
-  const code = m[1]!.trim();
-  const name = m[2]!.trim();
-  const price = parseInt(m[3]!, 10);
-  if (!code || !name || !Number.isFinite(price) || price <= 0) return null;
-  return { code, name, price };
+  // 格式 1：「<代號> <名稱>/<價錢>」
+  //   例：A 茂谷柑 5斤/350    茂 茂谷柑 5斤/350
+  let m = line.match(/^(\S+)\s+(.+?)\/(\d+)\s*$/);
+  if (m) {
+    const code = m[1]!.trim();
+    const name = m[2]!.trim();
+    const price = parseInt(m[3]!, 10);
+    if (code && name && Number.isFinite(price) && price > 0) {
+      return { code, name, price };
+    }
+  }
+
+  // 格式 2：「<代號> <名稱...> <價錢>」 — 純空白分隔，末段是純數字
+  //   例：不辣 1瓶 330        特A 茂谷柑 5斤 350
+  m = line.match(/^(\S+)\s+(.+?)\s+(\d+)\s*$/);
+  if (m) {
+    const code = m[1]!.trim();
+    const name = m[2]!.trim();
+    const price = parseInt(m[3]!, 10);
+    if (code && name && Number.isFinite(price) && price > 0) {
+      return { code, name, price };
+    }
+  }
+
+  // 格式 3：「<代號>/<價錢>」 — 沒名稱（用代號當顯示名）
+  //   例：不辣/330
+  m = line.match(/^(\S+)\/(\d+)\s*$/);
+  if (m) {
+    const code = m[1]!.trim();
+    const price = parseInt(m[2]!, 10);
+    if (code && Number.isFinite(price) && price > 0) {
+      return { code, name: code, price };
+    }
+  }
+
+  return null;
 }
