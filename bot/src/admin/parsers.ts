@@ -32,19 +32,17 @@ export interface OpenCampaignInput {
 
 export type OpenCampaignParseResult =
   | { ok: true; input: OpenCampaignInput }
-  | { ok: false; error: string };
+  | { ok: false; error: string; parsedSoFar?: ProductInput[] };
 
 export function parseOpenCampaign(
   rawText: string,
   nowMs: number = Date.now()
 ): OpenCampaignParseResult {
-  const lines = rawText
-    .split(/\r?\n/)
-    .map(l => l.trim())
-    .filter(l => l.length > 0);
+  // 保留原始行號（1-based）— 不要先 filter 空行，否則錯誤指錯行
+  const rawLines = rawText.split(/\r?\n/).map(l => l.trim());
+  const firstNonEmpty = rawLines.find(l => l.length > 0);
 
-  // 第一行應該是 "#開團"
-  if (lines.length < 1 || !lines[0]!.startsWith('#開團')) {
+  if (!firstNonEmpty || !firstNonEmpty.startsWith('#開團')) {
     return { ok: false, error: '指令必須以「#開團」開頭' };
   }
 
@@ -54,17 +52,37 @@ export function parseOpenCampaign(
   const products: ProductInput[] = [];
   let inProductsSection = false;
   const codeSet = new Set<string>();
+  let sawFirstLine = false;
 
-  for (let i = 1; i < lines.length; i++) {
-    const line = lines[i]!;
+  for (let idx = 0; idx < rawLines.length; idx++) {
+    const line = rawLines[idx]!;
+    if (line.length === 0) continue;
+    if (!sawFirstLine) {
+      sawFirstLine = true; // 跳過 #開團 那行（前面已驗證）
+      continue;
+    }
+    const lineNumber = idx + 1;
 
     if (inProductsSection) {
       const p = parseProductLine(line);
       if (!p) {
-        return { ok: false, error: `商品格式錯誤：「${line}」\n格式應為：代號 名稱/價錢` };
+        return {
+          ok: false,
+          error:
+            `第 ${lineNumber} 行商品格式不對：「${line}」\n\n` +
+            `商品行可以寫成下面三種之一：\n` +
+            `  A 茂谷柑 5斤/350         ← 推薦\n` +
+            `  A 茂谷柑 5斤 350         ← 末段純數字也行\n` +
+            `  A/350                    ← 沒商品名`,
+          parsedSoFar: products.slice(),
+        };
       }
       if (codeSet.has(p.code)) {
-        return { ok: false, error: `商品代號「${p.code}」重複` };
+        return {
+          ok: false,
+          error: `第 ${lineNumber} 行商品代號「${p.code}」重複，請改其他代號`,
+          parsedSoFar: products.slice(),
+        };
       }
       codeSet.add(p.code);
       products.push(p);
@@ -81,7 +99,18 @@ export function parseOpenCampaign(
         break;
       case '截止': {
         const ts = parseDeadline(value, nowMs);
-        if (ts === null) return { ok: false, error: `截止時間格式不認得：「${value}」` };
+        if (ts === null) {
+          return {
+            ok: false,
+            error:
+              `第 ${lineNumber} 行截止時間「${value}」看不懂\n\n` +
+              `可以寫成：\n` +
+              `  今天 23:00 / 今晚 23:00\n` +
+              `  明天 12:00\n` +
+              `  3 天後\n` +
+              `  2026-05-15 23:00`,
+          };
+        }
         deadlineAt = ts;
         break;
       }
@@ -102,9 +131,14 @@ export function parseOpenCampaign(
     }
   }
 
-  if (!shortName) return { ok: false, error: '缺少「團名」' };
-  if (deadlineAt === undefined) return { ok: false, error: '缺少「截止」' };
-  if (products.length === 0) return { ok: false, error: '至少要一個商品' };
+  if (!shortName) return { ok: false, error: '缺少「團名」這行，例如：\n團名: 茂谷柑' };
+  if (deadlineAt === undefined) return { ok: false, error: '缺少「截止」這行，例如：\n截止: 今天 23:00' };
+  if (products.length === 0) {
+    return {
+      ok: false,
+      error: '缺少商品。請加上「商品:」後逐行列出，例如：\n商品:\nA 茂谷柑 5斤/350',
+    };
+  }
 
   return {
     ok: true,

@@ -6,6 +6,8 @@ export interface Env {
   EXPORT_SIGNING_SECRET: string;
   // 加好友連結 (LINE Official Account 的 lin.ee/... 短網址)
   LINE_ADD_FRIEND_URL: string;
+  // 加好友 QR PNG 公開網址 (可選；若提供，加好友卡會嵌入 hero image)
+  LINE_QR_URL?: string;
   // 對外網址，用於組出貨單下載連結。例：https://bot.chengzhu.co
   PUBLIC_BASE_URL: string;
 }

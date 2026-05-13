@@ -41,6 +41,8 @@ export interface AdminCommandContext {
   event: LineMessageEvent;
   source: LineSource;
   merchantId?: string;
+  // 已解析的上下文種類 — 給「未知指令」分支用來判定要不要回應
+  contextKind?: 'internal_group' | 'customer_group' | 'private_admin' | 'private_customer' | 'unknown';
 }
 
 export async function dispatchAdminCommand(
@@ -82,9 +84,72 @@ export async function dispatchAdminCommand(
       return revokeAdminCmd(ctx, env, line);
     case '列管理員':
       return listAdminsCmd(ctx, env, line);
+    case 'help':
+    case '幫助':
+    case '指令':
+      return showHelp(ctx, line);
     default:
-      return; // 未知指令：靜默
+      return unknownCommand(ctx, line, cmd);
   }
+}
+
+// ─────────────────────────────────────────────────────────
+// #help / #幫助 / #指令
+
+async function showHelp(
+  ctx: AdminCommandContext,
+  line: LineClient
+): Promise<void> {
+  // 只在 admin 上下文回應，避免客戶在客戶大群試打 #help 看到一坨 admin 指令
+  if (ctx.contextKind !== 'internal_group' && ctx.contextKind !== 'private_admin') return;
+
+  const helpText =
+    `📚 可用指令列表（👑 = 限最高管理員）\n` +
+    `━━━━━━━━━━━━━━━\n` +
+    `\n【看狀態】\n` +
+    `#列團                    看目前所有 active 團\n` +
+    `#查 <客戶名>             例：#查 林媽媽\n` +
+    `\n【開團 / 截止】\n` +
+    `#開團                    開新團（範本見下方）\n` +
+    `#改截止 <團名> <時間>    例：#改截止 茂谷柑 23:00\n` +
+    `#截止 <團名>             手動立即截止\n` +
+    `#出貨單 <團名>           匯出 CSV 連結\n` +
+    `\n【訂單處理】\n` +
+    `#改單 <訂單號> <新項目>  例：#改單 a7k2 A+3\n` +
+    `#取消 <訂單號>           例：#取消 a7k2\n` +
+    `\n【設定 / 管理員】\n` +
+    `#綁定客戶群 <團名>       (在客戶大群裡執行)\n` +
+    `#列管理員\n` +
+    `#授權 @某人              👑\n` +
+    `#撤銷 @某人              👑\n` +
+    `\n━━━━━━━━━━━━━━━\n` +
+    `📋 #開團 範本（複製修改）：\n` +
+    `#開團\n` +
+    `團名: 茂谷柑\n` +
+    `截止: 今天 23:00\n` +
+    `匯款: 中國信託 822 5230-1234-5678\n` +
+    `商品:\n` +
+    `A 茂谷柑 5斤/350\n` +
+    `B 愛文芒果 3斤/280`;
+
+  await reply(line, ctx, helpText);
+}
+
+// ─────────────────────────────────────────────────────────
+// 未知指令處理 — 只在 admin 上下文（內部群 / admin 私訊）提示
+// 客戶大群成員可能拿 # 當 hashtag 閒聊，customer_group / private_customer / unknown 一律靜默
+
+async function unknownCommand(
+  ctx: AdminCommandContext,
+  line: LineClient,
+  cmd: string
+): Promise<void> {
+  if (ctx.contextKind !== 'internal_group' && ctx.contextKind !== 'private_admin') return;
+  await reply(
+    line,
+    ctx,
+    `沒看懂指令「#${cmd}」🤔\n輸入「#help」看可用指令清單`
+  );
 }
 
 // ─────────────────────────────────────────────────────────
@@ -190,7 +255,14 @@ async function openCampaign(
   const body = (ctx.event.message as { text: string }).text;
   const parsed = parseOpenCampaign(body);
   if (!parsed.ok) {
-    await reply(line, ctx, `❌ ${parsed.error}`);
+    let msg = `❌ ${parsed.error}`;
+    if (parsed.parsedSoFar && parsed.parsedSoFar.length > 0) {
+      const productLines = parsed.parsedSoFar
+        .map(p => `  ${p.code} ${p.name} / ${p.price}`)
+        .join('\n');
+      msg += `\n\n目前已成功解析 ${parsed.parsedSoFar.length} 個商品：\n${productLines}`;
+    }
+    await reply(line, ctx, msg);
     return;
   }
 

@@ -72,7 +72,7 @@ async function routeMessage(
     // bootstrap 指令（#註冊管理群）會在 unknown ctx 自我提升為 owner
     const merchantId = 'merchantId' in ctx ? ctx.merchantId : undefined;
     await dispatchAdminCommand(
-      { event, source: event.source, merchantId },
+      { event, source: event.source, merchantId, contextKind: ctx.kind },
       env,
       line
     );
