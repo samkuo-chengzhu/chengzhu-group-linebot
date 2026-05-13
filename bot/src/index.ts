@@ -10,6 +10,7 @@
 import { Hono } from 'hono';
 import { verifyLineSignature } from './line/signature';
 import { handleEvent } from './handlers/dispatch';
+import { runScheduledJobs } from './jobs/scheduled';
 import type { Env, LineWebhookBody } from './types';
 
 const app = new Hono<{ Bindings: Env }>();
@@ -49,14 +50,9 @@ app.get('/export/:token', (c) => {
 export default {
   fetch: app.fetch,
 
-  // Cron: 每分鐘掃截止 + broadcast flush
-  async scheduled(_event: ScheduledController, _env: Env, _ctx: ExecutionContext): Promise<void> {
-    // TODO:
-    // 1. UPDATE campaigns SET status='closed', closed_at=NOW
-    //    WHERE status='open' AND deadline_at < now() → 同時把該 campaign pending_confirm 訂單作廢
-    // 2. 撈 broadcast_buffer where flushed_at IS NULL
-    //    依 campaign 分組，合併成 1 條 push 訊息到該 merchant 的內部群
-    //    成功後標記 flushed_at
-    console.log('scheduled tick');
+  // Cron: 每分鐘觸發
+  async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    // ctx.waitUntil 讓 job 即使超過 scheduled handler return 後也能跑完
+    ctx.waitUntil(runScheduledJobs(env));
   },
 };
