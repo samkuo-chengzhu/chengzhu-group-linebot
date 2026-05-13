@@ -1,0 +1,99 @@
+// 環境綁定（wrangler.toml + secrets）
+export interface Env {
+  DB: D1Database;
+  LINE_CHANNEL_ACCESS_TOKEN: string;
+  LINE_CHANNEL_SECRET: string;
+  EXPORT_SIGNING_SECRET: string;
+}
+
+// LINE webhook payload（只列我們會用到的欄位，省得帶滿）
+export interface LineWebhookBody {
+  destination: string;
+  events: LineEvent[];
+}
+
+export type LineEvent =
+  | LineMessageEvent
+  | LineFollowEvent
+  | LineUnfollowEvent
+  | LineJoinEvent
+  | LineLeaveEvent
+  | LineMemberJoinedEvent
+  | LinePostbackEvent;
+
+interface LineEventBase {
+  timestamp: number;
+  webhookEventId: string;
+  source: LineSource;
+  replyToken?: string;
+  mode: string;
+}
+
+export type LineSource =
+  | { type: 'user'; userId: string }
+  | { type: 'group'; groupId: string; userId?: string }
+  | { type: 'room'; roomId: string; userId?: string };
+
+export interface LineMessageEvent extends LineEventBase {
+  type: 'message';
+  replyToken: string;
+  message: LineMessage;
+}
+
+export type LineMessage =
+  | { type: 'text'; id: string; text: string }
+  | { type: 'image'; id: string }
+  | { type: 'sticker'; id: string }
+  | { type: 'audio'; id: string }
+  | { type: 'file'; id: string };
+
+export interface LineFollowEvent extends LineEventBase {
+  type: 'follow';
+  replyToken: string;
+}
+
+export interface LineUnfollowEvent extends LineEventBase {
+  type: 'unfollow';
+}
+
+export interface LineJoinEvent extends LineEventBase {
+  type: 'join';
+  replyToken: string;
+}
+
+export interface LineLeaveEvent extends LineEventBase {
+  type: 'leave';
+}
+
+export interface LineMemberJoinedEvent extends LineEventBase {
+  type: 'memberJoined';
+  replyToken: string;
+  joined: { members: Array<{ type: 'user'; userId: string }> };
+}
+
+export interface LinePostbackEvent extends LineEventBase {
+  type: 'postback';
+  replyToken: string;
+  postback: { data: string; params?: Record<string, string> };
+}
+
+// 內部 domain types
+
+export interface ParsedOrderItem {
+  productId: string;
+  productCode: string;
+  productName: string;
+  quantity: number;
+  unitPrice: number;
+  subtotal: number;
+}
+
+export interface ParsedOrder {
+  campaignId: string;
+  items: ParsedOrderItem[];
+  totalAmount: number;
+}
+
+export type ParseResult =
+  | { ok: true; order: ParsedOrder }
+  | { ok: false; reason: 'no_trigger' | 'no_active_campaign' | 'no_match' | 'invalid_quantity' };

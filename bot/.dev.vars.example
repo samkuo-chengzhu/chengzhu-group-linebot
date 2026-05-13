@@ -1,0 +1,6 @@
+# 複製為 .dev.vars 並填入實際值。.dev.vars 不要 commit。
+# Production 用 wrangler secret put 設定，不要放這個檔案。
+
+LINE_CHANNEL_ACCESS_TOKEN=
+LINE_CHANNEL_SECRET=
+EXPORT_SIGNING_SECRET=
