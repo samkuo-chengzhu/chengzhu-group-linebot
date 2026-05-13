@@ -12,7 +12,7 @@ import { closeCampaignAtomic } from '../db/campaigns';
 import { enqueue, fetchPending, markFlushed, type BufferedRow } from '../db/broadcast';
 import { shortDisplayId } from '../utils/id';
 
-const FLUSH_AGE_MS = 5 * 60 * 1000;
+const FLUSH_AGE_MS = 30 * 60 * 1000;
 const FLUSH_COUNT = 5;
 
 export async function runScheduledJobs(env: Env): Promise<void> {
