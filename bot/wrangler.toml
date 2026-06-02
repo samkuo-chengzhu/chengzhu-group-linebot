@@ -1,0 +1,23 @@
+name = "chengzhu-linebot"
+main = "src/index.ts"
+compatibility_date = "2026-05-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+PUBLIC_BASE_URL = "https://bot.chengzhu.co"
+
+# 部署後綁定 custom domain bot.chengzhu.co (在 Cloudflare Dashboard 設定)
+
+[[d1_databases]]
+binding = "DB"
+database_name = "chengzhu-linebot-db"
+database_id = "d7d2d64a-7d70-4322-9f82-07f47bd31cfc"
+
+[triggers]
+crons = ["* * * * *"]  # 每分鐘：截止檢查 + batch 廣播 flush
+
+# Secrets (用 wrangler secret put <NAME> 設定，不要寫在這裡):
+#   LINE_CHANNEL_ACCESS_TOKEN
+#   LINE_CHANNEL_SECRET
+#   EXPORT_SIGNING_SECRET
+#   LINE_ADD_FRIEND_URL

@@ -4,7 +4,22 @@
       "Bash(gh auth *)",
       "Bash(git init *)",
       "Bash(git add *)",
-      "Bash(git commit *)"
+      "Bash(git commit *)",
+      "PowerShell(pnpm --version)",
+      "PowerShell(Get-ChildItem C:\\\\GitHub-Claude\\\\chengzhu-platform\\\\apps -Recurse -Force | Where-Object { $_.FullName -notmatch 'node_modules' } | Select-Object FullName, Mode)",
+      "Bash(tail -40 \"/c/Users/ChengZhu/AppData/Local/Temp/claude/C--GitHub-Claude-group-buy/11956133-83bc-4858-b93c-a24d28a392fa/tasks/by3aijy8v.output\")",
+      "Bash(timeout 60 npx svelte-kit sync)",
+      "Bash(npm run *)",
+      "Bash(curl -sS -o /tmp/web-root.html -w \"HTTP %{http_code}\\\\n\" http://127.0.0.1:5173/)",
+      "Read(//tmp/**)",
+      "Bash(curl -sS -o /tmp/web-root.html -w \"HTTP %{http_code}\\\\n\" http://localhost:5173/)",
+      "Bash(curl -sS -o /tmp/web-root.html -w \"HTTP %{http_code}\\\\n\" \"http://[::1]:5173/\")",
+      "PowerShell(try { \\(Invoke-WebRequest -Uri http://localhost:5173/ -UseBasicParsing -TimeoutSec 5\\).StatusCode } catch { $_.Exception.Message })",
+      "Bash(curl -sS http://localhost:5173/)",
+      "Bash(git -C /c/GitHub-Claude/chengzhu-platform log -1 --oneline)",
+      "Bash(git fetch *)",
+      "Bash(git check-ignore *)",
+      "Bash(echo \"exit: $?\")"
     ]
   }
 }
